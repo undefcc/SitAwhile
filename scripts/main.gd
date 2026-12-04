@@ -550,7 +550,7 @@ func _apply_camera() -> void:
 	var want := DESKTOP_VIEW
 	if aspect < 1.0:
 		# keep the same HORIZONTAL field as the desktop view
-		want = DESKTOP_VIEW * 0.95
+		want = DESKTOP_VIEW * 1.1
 	var cap := want
 	_camera.size = clampf(want, 6.0, maxf(cap, 200.0))
 	_place_camera()
