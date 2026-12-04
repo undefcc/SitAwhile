@@ -55,7 +55,6 @@ var _stick_id := -1
 var _stick_base := Vector2.ZERO
 var _stick_vec := Vector2.ZERO
 var _stick_force := false
-var _debug_label: Label
 var _move_hold := 0.0
 var _gait := 0.0
 # 0.9 m per 0.8 s walk cycle: matches the animation, so the feet never slide.
@@ -144,7 +143,6 @@ func _process(delta: float) -> void:
 	_toggle_camera_key()
 	_tick_hair_sway()
 	_tick_character(delta)
-	_tick_debug_label()
 	_apply_burn()
 	_mix_audio()
 	if OS.get_cmdline_user_args().has("--self-test") and Engine.get_process_frames() == 3:
@@ -1222,10 +1220,6 @@ func _build_touch_controls() -> void:
 	_stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_stick)
 	_stick.draw.connect(_draw_stick)
-	_debug_label = Label.new()
-	_debug_label.position = Vector2(12, 8)
-	_debug_label.add_theme_color_override("font_color", Color(1, 1, 0.4))
-	layer.add_child(_debug_label)
 
 
 func _draw_stick() -> void:
@@ -1267,15 +1261,6 @@ func _input(event: InputEvent) -> void:
 			_stick_vec = v
 			_stick.queue_redraw()
 
-
-func _tick_debug_label() -> void:
-	if _debug_label == null:
-		return
-	var vp := get_viewport().get_visible_rect().size
-	var win := DisplayServer.window_get_size()
-	_debug_label.text = "vp %s win %s" % [vp, win]
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("document.title='vp %dx%d win %dx%d'" % [int(vp.x), int(vp.y), win.x, win.y])
 
 
 func _place_camera() -> void:
