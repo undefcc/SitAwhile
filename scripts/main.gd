@@ -247,6 +247,10 @@ func _build_world() -> void:
 	add_child(ground)
 
 	_place_campfire()
+	_add_moon_light()
+	if not OS.get_cmdline_user_args().has("--no-props"):
+		_build_scene_trees()
+		_build_snow_drifts()
 
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -1379,3 +1383,110 @@ func _build_ground_glow() -> void:
 	mat.shader = load("res://shaders/ground_glow.gdshader")
 	node.material_override = mat
 	add_child(node)
+
+
+func _build_scene_trees() -> void:
+	# Low-poly snow pines ringing the clearing. Distances and angles are jittered
+	# so it reads as a forest edge rather than a ring of identical trees.
+	var pine_mat := ShaderMaterial.new()
+	pine_mat.shader = load("res://shaders/scene_pine.gdshader")
+	var trunk_mat := StandardMaterial3D.new()
+	trunk_mat.albedo_color = Color(0.085, 0.065, 0.055)
+	trunk_mat.roughness = 0.95
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261206
+	var count := 16
+	for i in count:
+		var a := TAU * float(i) / float(count) + rng.randf_range(-0.22, 0.22)
+		# three bands: a few close trees to frame the fire, a dense mid ring,
+		# and deeper trees for depth. No perfect circle.
+		var r: float
+		if i % 5 == 0:
+			r = rng.randf_range(4.5, 6.5)
+		elif i % 3 == 0:
+			r = rng.randf_range(12.5, 16.5)
+		else:
+			r = rng.randf_range(7.5, 11.5)
+		var tree := Node3D.new()
+		tree.name = "pine_%02d" % i
+		tree.position = Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var sc := rng.randf_range(0.85, 1.35)
+		tree.scale = Vector3(sc, sc * rng.randf_range(0.95, 1.25), sc)
+		tree.rotation.y = rng.randf_range(0.0, TAU)
+		add_child(tree)
+		_build_one_pine(tree, pine_mat, trunk_mat, rng)
+
+
+func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator) -> void:
+	var height := rng.randf_range(2.6, 3.8)
+	# trunk
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.06
+	cyl.bottom_radius = 0.11
+	cyl.height = height * 0.42
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	trunk.mesh = cyl
+	trunk.material_override = trunk_mat
+	trunk.position.y = height * 0.21
+	parent.add_child(trunk)
+	# stacked cone layers, each a little narrower and shorter than the last
+	var layers := 4
+	for i in layers:
+		var t := float(i) / float(layers - 1)
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0
+		cm.bottom_radius = lerp(0.95, 0.30, t) * rng.randf_range(0.9, 1.1)
+		cm.height = height * lerp(0.42, 0.26, t)
+		cm.radial_segments = 7
+		cm.rings = 1
+		cone.mesh = cm
+		# per-cone material so the shader knows this layer's height
+		var cmat := ShaderMaterial.new()
+		cmat.shader = mat.shader
+		cmat.set_shader_parameter("cone_height", cm.height)
+		cmat.set_shader_parameter("needle_color", mat.get_shader_parameter("needle_color"))
+		cmat.set_shader_parameter("snow_color", mat.get_shader_parameter("snow_color"))
+		cone.material_override = cmat
+		cone.position.y = height * (0.30 + 0.20 * float(i))
+		parent.add_child(cone)
+
+
+func _build_snow_drifts() -> void:
+	# Half-buried flattened spheres read as soft snow mounds.
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/scene_snow.gdshader")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 424242
+	for i in 10:
+		var a := rng.randf_range(0.0, TAU)
+		var r := rng.randf_range(2.2, 12.0)
+		var mound := MeshInstance3D.new()
+		mound.name = "drift_%02d" % i
+		var sphere := SphereMesh.new()
+		sphere.radius = rng.randf_range(0.45, 1.5)
+		sphere.height = sphere.radius * 2.0
+		sphere.radial_segments = 8
+		sphere.rings = 4
+		mound.mesh = sphere
+		mound.material_override = mat
+		var rr := sphere.radius
+		mound.position = Vector3(cos(a) * r, -rr * 0.62, sin(a) * r)
+		mound.scale = Vector3(rng.randf_range(0.9, 1.4), 0.45, rng.randf_range(0.9, 1.4))
+		add_child(mound)
+
+
+func _add_moon_light() -> void:
+	# Cool directional fill so the snow and trees read at night without lifting
+	# the ambient (which would flatten the firelight contrast).
+	var moon := DirectionalLight3D.new()
+	moon.name = "moon_light"
+	moon.light_color = Color(0.60, 0.72, 1.0)
+	moon.light_energy = 0.16
+	moon.shadow_enabled = false
+	add_child(moon)
+	# moon_dir already points towards the moon; shine the light from there.
+	var dir := MOON_DIR.normalized()
+	moon.look_at(moon.global_position - dir, Vector3.UP)
