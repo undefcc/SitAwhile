@@ -1,0 +1,307 @@
+# 自动化部署方案（Web 版）
+
+> 目标：`git push` 之后自动构建 Godot Web 包并部署到服务器，手机上直接打开。
+> 状态：规划稿，等确认服务器形态后落地。
+
+---
+
+## 一、结论先行
+
+**推荐分两步：**
+
+1. **先接静态托管**（Cloudflare Pages / Netlify）：5 分钟接通、免费 HTTPS、自动部署，用来验证；
+2. **再迁 VPS**（阿里云/腾讯云）：国内访问快，但要自己维护 nginx + 证书 + 备案。
+
+如果一开始就确定要面向国内用户，**直接上 VPS**，省得迁移。
+
+---
+
+## 二、现状盘点
+
+| 项 | 现状 | 对部署的影响 |
+|---|---|---|
+| 代码仓库 | `github.com/undefcc/SitAwhile` | ✅ CI 可直接拉 |
+| Godot 版本 | 4.7 stable | CI 需装同版本 + Web 导出模板 |
+| Web 包体积 | **39 MB**（wasm 39MB + pck 0.8MB） | 首屏需 gzip/brotli + CDN |
+| 导出预设 | `Web`，输出 `build/web/index.html` | ✅ |
+| **`custom_template/release`** | 指向 `/tmp/web_nothreads_release.zip` | ❌ **CI 上不存在，必须清空** |
+| 本地补丁 | `index.js` 两处手机 stub | ❌ **HTTPS 下不需要**，CI 不应用 |
+| 音频 | 依赖 AudioWorklet（需安全上下文） | HTTPS 后正常 |
+
+**结论：CI 之前必须先改 `export_presets.cfg`，把 custom_template 清空。**
+
+---
+
+## 三、三种方案对比
+
+| 方案 | 速度 | 成本 | 运维 | 国内体验 | 适合 |
+|---|---|---|---|---|---|
+| **A. Cloudflare Pages** | 5 分钟 | 免费 | 无 | 一般（需测） | 快速验证 |
+| **B. VPS + GitHub Actions** | 1–2 小时 | ¥60–100/月 | 中 | **好** | 正式产品 |
+| **C. GitHub Pages** | 10 分钟 | 免费 | 无 | 差（常被墙/慢） | 不推荐 |
+
+> 39MB 的 wasm 在移动网络首屏较慢，**A/B 都建议上 CDN**（Cloudflare / 阿里云 CDN）。
+
+---
+
+## 四、推荐架构（方案 B）
+
+```
+开发者 git push
+      │
+      ▼
+GitHub Actions
+  1. 装 Godot 4.7 + Web 模板
+  2. godot --headless --import
+  3. godot --headless --export-release "Web"
+  4. 产物 build/web/  → 压缩
+      │
+      ▼
+rsync / scp 到 VPS 的 /var/www/sitawhile/releases/<sha>/
+      │
+      ▼
+软链接 current → 最新 release（原子切换）
+      │
+      ▼
+nginx 指向 current，开启 gzip + 缓存头
+```
+
+**要点：**
+
+- **按 commit 建目录**：`releases/<短SHA>/`，`current` 软链指向它 → 回滚只需改软链；
+- **构建与部署分离**：构建失败不影响线上；
+- **密钥放 GitHub Secrets**，不放仓库。
+
+---
+
+## 五、GitHub Actions 工作流（可直接用）
+
+`.github/workflows/deploy-web.yml`：
+
+```yaml
+name: Deploy Web
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Import assets
+        run: godot --headless --path . --import
+
+      - name: Export Web
+        run: |
+          mkdir -p build/web
+          godot --headless --path . --export-release "Web" build/web/index.html
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-build
+          path: build/web/**
+
+      - name: Deploy to VPS
+        if: github.ref == 'refs/heads/main'
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          SHA: ${{ github.sha }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          ssh "$VPS_USER@$VPS_HOST" "mkdir -p /var/www/sitawhile/releases/${SHA:0:8}"
+          rsync -az --delete build/web/ "$VPS_USER@$VPS_HOST:/var/www/sitawhile/releases/${SHA:0:8}/"
+          ssh "$VPS_USER@$VPS_HOST" "ln -sfn /var/www/sitawhile/releases/${SHA:0:8} /var/www/sitawhile/current"
+```
+
+**前提改动（必须先做）：**
+
+```ini
+# export_presets.cfg
+custom_template/release=""      # 原来是 /tmp/web_nothreads_release.zip
+```
+
+---
+
+## 六、服务器配置（nginx）
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name sitawhile.example.com;
+
+    root /var/www/sitawhile/current;
+    index index.html;
+
+    # wasm 必需
+    types {
+        application/wasm wasm;
+    }
+
+    gzip on;
+    gzip_types application/wasm application/javascript text/html application/octet-stream;
+    gzip_min_length 1024;
+
+    # 不缓存 html，其它文件带 hash 的可长缓存
+    location = /index.html { add_header Cache-Control "no-store"; }
+    location ~* \.(wasm|pck|js|png|worklet\.js)$ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # 安全头（可选，正式站建议）
+    add_header X-Content-Type-Options nosniff;
+}
+```
+
+HTTPS 用 `certbot --nginx -d sitawhile.example.com` 一条命令搞定。
+
+> ⚠️ **不要**手动加 COOP/COEP——本项目已改成非线程构建，加了反而可能导致某些资源被拦。
+
+---
+
+## 七、域名与备案（国内必读）
+
+| 情况 | 要不要备案 |
+|---|---|
+| 服务器在**中国大陆** + 用域名访问 | **必须 ICP 备案**（否则 80/443 被拦） |
+| 服务器在**境外**（香港/新加坡） | 不需要，但国内访问慢 |
+| 只用 **IP 访问**（无域名） | 不需要备案（体验差，且无 HTTPS 证书） |
+
+**建议**：先买香港/新加坡轻量服务器（免备案、能上 HTTPS），验证阶段够用；确定要正式运营再迁大陆 + 备案。
+
+---
+
+## 八、密钥与安全
+
+| Secret | 内容 |
+|---|---|
+| `VPS_SSH_KEY` | 部署专用私钥（**新建一把**，不要用你日常的） |
+| `VPS_HOST` | 服务器 IP |
+| `VPS_USER` | 部署用户（建议非 root，只对该目录有写权限） |
+
+**注意：**
+- 部署私钥只授权服务器，不用于 GitHub 推送；
+- 服务器上 `chmod 700 ~/.ssh`，禁用密码登录；
+- 数据库/后台密钥（未来阶段）单独管理，不进 CI。
+
+---
+
+## 九、版本与回滚
+
+```
+/var/www/sitawhile/
+├── releases/
+│   ├── a1b2c3d4/
+│   └── e5f6g7h8/     ← 每次部署新建
+└── current -> releases/e5f6g7h8
+```
+
+**回滚**（10 秒）：
+
+```bash
+ssh vps "ln -sfn /var/www/sitawhile/releases/<旧SHA> /var/www/sitawhile/current"
+```
+
+---
+
+## 十、待办清单
+
+### 必须先做（代码侧）
+
+- [ ] `export_presets.cfg`：`custom_template/release` 改为 `""`
+- [ ] 确认 `.github/workflows/deploy-web.yml` 已提交
+- [ ] 本地验证 `godot --headless --export-release "Web"` 在**没有 custom_template** 时能成功（需先装 nothreads 模板或改回默认）
+
+### 服务器侧（需你决定）
+
+- [ ] 选服务器：香港/新加坡轻量（免备案）还是大陆 + 备案
+- [ ] 配 SSH 密钥登录、建部署用户
+- [ ] nginx + certbot
+- [ ] 域名解析（可选）
+
+### GitHub 侧
+
+- [ ] 添加 3 个 Secrets
+- [ ] 开启 Actions
+
+---
+
+## 十一、需要你提供的信息
+
+1. **服务器**：有没有现成的？在哪（阿里云/腾讯云/海外）？什么配置？
+2. **域名**：有吗？打算用哪个？
+3. **面向用户**：国内为主还是全球？
+4. **预算**：能接受多少/月的服务器成本？
+
+> 有服务器我就能直接写死配置；没有的话，我建议先花 5 分钟接 Cloudflare Pages 验证，再决定要不要买服务器。
+
+---
+
+## 十二、本项目确定方案（caelus.cc + 阿里云深圳）
+
+### 域名与线路
+
+| 子域名 | 指向 | 备案 | 用途 |
+|---|---|---|---|
+| **`play.caelus.cc`** | Cloudflare Pages | **免备案**（海外节点） | 主站，海内外都能访问 |
+| `cn.caelus.cc` | 阿里云深圳（轻量/ECS） | **需 ICP 备案** | 备案通过后启用，国内加速 |
+
+> 主域名 `caelus.cc` 已在阿里云万网，DNS 也在阿里云 —— 加一条 CNAME 就能把子域名指到 Cloudflare Pages。
+
+### 为什么先只上 Cloudflare Pages
+
+- 免费、自动 HTTPS、全球 CDN；
+- **不需要备案**（内容不在大陆服务器）；
+- 今天就能让手机打开。
+
+深圳服务器那条线等备案下来再接。
+
+### 备案要点（深圳服务器）
+
+| 项 | 说明 |
+|---|---|
+| 主体 | 个人或企业（阿里云备案系统） |
+| 前提 | 阿里云**大陆**服务器（轻量应用服务器即可），域名已实名 |
+| 周期 | 1–3 周 |
+| 网站内容 | 备案时如实填写。**若填写"游戏"可能触发版号相关审核**，建议按"个人作品/网页应用"类目申报，并确保实际内容不涉及收费运营 |
+| 之后 | 备案号需在页面底部展示 |
+
+### 部署步骤（海外线，现在就能做）
+
+1. 注册 Cloudflare（免费），创建 Pages 项目，项目名 `sitawhile`；
+2. 在 Cloudflare 生成 **API Token**（权限：Cloudflare Pages - Edit），记下 **Account ID**；
+3. GitHub 仓库 → Settings → Secrets and variables → Actions，添加：
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+4. 推送代码 → Actions 自动构建并部署；
+5. 阿里云 DNS 添加 CNAME：`play` → `sitawhile.pages.dev`；
+6. Cloudflare Pages → Custom domains 添加 `play.caelus.cc`。
+
+### 国内线（备案通过后）
+
+1. 深圳服务器装 nginx；
+2. `certbot --nginx -d cn.caelus.cc`；
+3. 在 workflow 里加一个 `deploy-domestic` job，用 rsync 推到服务器（密钥见第八节）；
+4. 阿里云 DNS 添加 `cn` 的 A 记录指向服务器 IP。
+
+### 已完成的代码侧准备
+
+- `export_presets.cfg`：`custom_template/release` 已清空（原来指向本机 `/tmp/...`，CI 上不存在）；
+- `.github/workflows/deploy-web.yml`：构建 + Cloudflare Pages 部署；
+- 构建产物在 `build/web/`，CI 每次全新生成。
