@@ -15,6 +15,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The project imports .blend files as scenes, so the runner needs Blender
+      # (headless imports cannot configure it from the GUI).
+      - name: Cache Blender
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-5.3.0-linux-x64
+
+      - name: Install Blender 5.3
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxrender1 libxxf86vm1 libxkbcommon0 libsm6 libice6 libgl1 > /dev/null
+          curl -sL -o /tmp/blender.tar.xz \
+            https://download.blender.org/release/Blender5.3/blender-5.3.0-linux-x64.tar.xz
+          mkdir -p "$HOME/blender"
+          tar -xJf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          "$HOME/blender/blender" --version | head -1
+
+      - name: Point Godot at Blender
+        run: |
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          filesystem/import/blender/blender_path = "$HOME/blender/blender"
+          EOF
+          cat ~/.config/godot/editor_settings-4.7.tres
+
       - name: Setup Godot
         uses: chickensoft-games/setup-godot@v2
         with:
