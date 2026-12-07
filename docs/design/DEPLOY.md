@@ -305,3 +305,72 @@ ssh vps "ln -sfn /var/www/sitawhile/releases/<旧SHA> /var/www/sitawhile/current
 - `export_presets.cfg`：`custom_template/release` 已清空（原来指向本机 `/tmp/...`，CI 上不存在）；
 - `.github/workflows/deploy-web.yml`：构建 + Cloudflare Pages 部署；
 - 构建产物在 `build/web/`，CI 每次全新生成。
+
+---
+
+## 服务器实际部署记录（2026-12-07）
+
+### 环境
+
+| 项 | 值 |
+|---|---|
+| 服务器 | 47.115.57.172（阿里云深圳，Ubuntu 24.04） |
+| 已占用端口 | 80/81/443 = **Nginx Proxy Manager**（容器）；3000/3001/3100/3101/3200/8081/9000 已有其他服务 |
+| 内存 | 1.6 GB（吃紧，只剩 ~180 MB 可用） |
+| 磁盘 | 59 GB，用了 21 GB |
+
+**注意：服务器上不能另装 nginx（80/443 已被 NPM 占用），必须接在 NPM 后面。**
+
+### 实际架构
+
+```
+公网 :443 (NPM)
+   └─ proxy host: play.caelus.cc → http://sitawhile-web:80
+        └─ 容器 sitawhile-web（nginx:alpine）
+             ├─ /usr/share/nginx/html ← 挂载 /var/www/sitawhile/current
+             └─ gzip + application/wasm + 长缓存
+```
+
+### 部署命令（已验证可用）
+
+```bash
+SHA=$(git rev-parse --short HEAD)
+ssh root@47.115.57.172 "mkdir -p /var/www/sitawhile/releases/$SHA"
+rsync -az --delete build/web/ root@47.115.57.172:/var/www/sitawhile/releases/$SHA/
+ssh root@47.115.57.172 "ln -sfn /var/www/sitawhile/releases/$SHA /var/www/sitawhile/current"
+```
+
+容器只需创建一次：
+
+```bash
+docker run -d --name sitawhile-web --restart unless-stopped \
+  --network compose_default -p 3201:80 \
+  -v /var/www/sitawhile/current:/usr/share/nginx/html:ro \
+  -v /var/www/sitawhile/nginx.conf:/etc/nginx/conf.d/default.conf:ro \
+  nginx:alpine
+```
+
+### 已验证
+
+| 项 | 结果 |
+|---|---|
+| 容器状态 | Up，监听 3201 |
+| 页面标题 | `SitAwhile` ✅ |
+| `index.wasm` | `application/wasm`，39.5 MB ✅ |
+| gzip | `Content-Encoding: gzip` 生效 ✅ |
+| NPM → 容器 | 200 ✅ |
+
+### 剩余步骤（需在控制台操作）
+
+1. **DNS**：阿里云解析 → 添加 A 记录 `play` → `47.115.57.172`
+2. **NPM**：http://47.115.57.172:81 → Proxy Hosts → Add：
+   - Domain：`play.caelus.cc`
+   - Forward：`http` / `sitawhile-web` / `80`
+   - SSL 页签：Request a new certificate + Force SSL
+
+### 踩坑记录
+
+- **Cloudflare Pages 不可用**：单文件上限 25 MB，Godot 的 `index.wasm` 是 37.7 MB；
+- **Cloudflare 报「项目不存在」**：wrangler v4 不再自动建项目，需先 `pages project create`（但受上一条限制，最终放弃）；
+- 从本机直接访问 `:3201` 会得到 502，返回体是中文网关错误页 → **是本地网络（热点/企业网关）拦截非标准端口**，不是服务器问题；
+- 服务器上没有 `wget`（NPM 容器内），验证连通性用 `curl` 或 `node`。
