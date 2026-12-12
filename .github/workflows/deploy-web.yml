@@ -68,7 +68,7 @@ jobs:
           name: web-build
           path: build/web/**
 
-  deploy-overseas:
+  deploy:
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -78,28 +78,19 @@ jobs:
           name: web-build
           path: build/web
 
-      - name: Check token
+      - name: Deploy to Aliyun server
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST }}
+          USER_NAME: ${{ secrets.SERVER_USER }}
+          SHA: ${{ github.sha }}
         run: |
-          echo "token check:"
-          curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            https://api.cloudflare.com/client/v4/user/tokens/verify | head -c 400
-          echo
-
-      - name: Ensure Pages project exists
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx --yes wrangler@4 pages project create sitawhile-undefcc \
-            --production-branch=main || echo "project already exists, continuing"
-
-      - name: Deploy to Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx --yes wrangler@4 pages deploy build/web \
-            --project-name=sitawhile-undefcc \
-            --branch=main
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          SHORT="${SHA:0:7}"
+          ssh "$USER_NAME@$HOST" "mkdir -p /var/www/sitawhile/releases/$SHORT"
+          rsync -az --delete -e "ssh -o StrictHostKeyChecking=accept-new" \
+            build/web/ "$USER_NAME@$HOST:/var/www/sitawhile/releases/$SHORT/"
+          ssh "$USER_NAME@$HOST" "ln -sfn /var/www/sitawhile/releases/$SHORT /var/www/sitawhile/current && echo switched to $SHORT"
