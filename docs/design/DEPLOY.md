@@ -374,3 +374,48 @@ docker run -d --name sitawhile-web --restart unless-stopped \
 - **Cloudflare 报「项目不存在」**：wrangler v4 不再自动建项目，需先 `pages project create`（但受上一条限制，最终放弃）；
 - 从本机直接访问 `:3201` 会得到 502，返回体是中文网关错误页 → **是本地网络（热点/企业网关）拦截非标准端口**，不是服务器问题；
 - 服务器上没有 `wget`（NPM 容器内），验证连通性用 `curl` 或 `node`。
+
+---
+
+## 最终形态（2026-12-12）
+
+### 结论：CI 只构建，部署在本地跑
+
+实测所有「美国 GitHub runner → 中国服务器」的批量传输都会卡死：
+
+| 路径 | 速度 | 结果 |
+|---|---|---|
+| Mac → 阿里云深圳 | 1.7 MB/s | ✅ 39 MB 约 20 秒 |
+| GitHub runner → 深圳 ECS (rsync/scp) | ~20 KB/s | ❌ 卡住 12 分钟 |
+| GitHub runner → OSS cn-shenzhen | — | ❌ `write operation timed out` |
+
+所以：**GitHub Actions 只负责构建验证，部署由本机执行。**
+
+### 目录结构
+
+```
+deploy/
+├── deploy-local.sh      # 构建 + rsync 上传 + 软链切换（22 秒）
+├── deploy-oss.sh        # 构建 → OSS → 服务器内网拉取（16 秒）
+├── oss.py               # 无依赖的 OSS 上传 + 预签名 URL
+├── nginx-sitawhile.conf # 容器内 nginx 配置
+└── setup-server.sh      # 服务器一次性初始化
+```
+
+### 日常发布
+
+```bash
+cd ~/Documents/deepseek-harness/default-workspace/sit-awhile
+./deploy/deploy-local.sh     # 或 ./deploy/deploy-oss.sh
+```
+
+### CI
+
+`.github/workflows/deploy-web.yml` 只做：装 Blender 5.3 → Godot 导入 → 导出 Web → 上传 artifact。
+push 后约 45 秒完成，用来确认「代码能构建」。
+
+### 服务器
+
+- NPM（80/443）反代 → 容器 `sitawhile-web:80`
+- 容器挂载 `/var/www/sitawhile`，root 指向 `current` 软链
+- 切换版本只改软链，**不需要重启容器**
