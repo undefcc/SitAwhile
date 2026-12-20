@@ -1386,8 +1386,8 @@ func _build_ground_glow() -> void:
 
 
 func _build_scene_trees() -> void:
-	# Low-poly snow pines ringing the clearing. Distances and angles are jittered
-	# so it reads as a forest edge rather than a ring of identical trees.
+	# Low-poly snow pines ring the clearing, dressed as Christmas trees:
+	# coloured baubles on the cone layers plus a golden star on top.
 	var pine_mat := ShaderMaterial.new()
 	pine_mat.shader = load("res://shaders/scene_pine.gdshader")
 	var trunk_mat := StandardMaterial3D.new()
@@ -1395,6 +1395,9 @@ func _build_scene_trees() -> void:
 	trunk_mat.roughness = 0.95
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261206
+	var baubles: Array[Transform3D] = []
+	var bauble_colors: Array[Color] = []
+	var stars: Array[Transform3D] = []
 	var count := 16
 	for i in count:
 		var a := TAU * float(i) / float(count) + rng.randf_range(-0.22, 0.22)
@@ -1414,10 +1417,12 @@ func _build_scene_trees() -> void:
 		tree.scale = Vector3(sc, sc * rng.randf_range(0.95, 1.25), sc)
 		tree.rotation.y = rng.randf_range(0.0, TAU)
 		add_child(tree)
-		_build_one_pine(tree, pine_mat, trunk_mat, rng)
+		_build_one_pine(tree, pine_mat, trunk_mat, rng, baubles, bauble_colors, stars)
+	_spawn_baubles(baubles, bauble_colors)
+	_spawn_stars(stars)
 
 
-func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator) -> void:
+func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D]) -> void:
 	var height := rng.randf_range(2.6, 3.8)
 	# trunk
 	var trunk := MeshInstance3D.new()
@@ -1431,15 +1436,28 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 	trunk.material_override = trunk_mat
 	trunk.position.y = height * 0.21
 	parent.add_child(trunk)
+	# christmas palette for the baubles
+	var palette := [
+		Color(0.86, 0.14, 0.12),   # red
+		Color(0.96, 0.76, 0.24),   # gold
+		Color(0.26, 0.46, 0.88),   # blue
+		Color(0.22, 0.62, 0.32),   # green
+		Color(0.92, 0.90, 0.84),   # white
+	]
 	# stacked cone layers, each a little narrower and shorter than the last
 	var layers := 4
+	var top_y := height
 	for i in layers:
 		var t := float(i) / float(layers - 1)
+		var br: float = lerp(0.95, 0.30, t) * rng.randf_range(0.9, 1.1)
+		var ch: float = height * lerp(0.42, 0.26, t)
+		var cy := height * (0.30 + 0.20 * float(i))
+		top_y = cy + ch * 0.5
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
 		cm.top_radius = 0.0
-		cm.bottom_radius = lerp(0.95, 0.30, t) * rng.randf_range(0.9, 1.1)
-		cm.height = height * lerp(0.42, 0.26, t)
+		cm.bottom_radius = br
+		cm.height = ch
 		cm.radial_segments = 7
 		cm.rings = 1
 		cone.mesh = cm
@@ -1450,8 +1468,70 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		cmat.set_shader_parameter("needle_color", mat.get_shader_parameter("needle_color"))
 		cmat.set_shader_parameter("snow_color", mat.get_shader_parameter("snow_color"))
 		cone.material_override = cmat
-		cone.position.y = height * (0.30 + 0.20 * float(i))
+		cone.position.y = cy
 		parent.add_child(cone)
+		# baubles sitting on this layer's surface
+		var nb := 3 if i < 2 else 2
+		for k in nb:
+			var ang := rng.randf_range(0.0, TAU)
+			var f := rng.randf_range(0.12, 0.52)
+			var rr: float = br * (1.0 - f) + 0.035
+			var oy: float = cy - ch * 0.5 + f * ch
+			var local := Vector3(cos(ang) * rr, oy, sin(ang) * rr)
+			baubles.append(parent.transform * Transform3D(Basis().scaled(parent.scale), local))
+			bauble_colors.append(palette[rng.randi() % palette.size()])
+	# golden star on top
+	stars.append(parent.transform * Transform3D(Basis().scaled(parent.scale), Vector3(0.0, top_y + 0.10, 0.0)))
+
+
+func _spawn_baubles(xforms: Array[Transform3D], colors: Array[Color]) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.07
+	sphere.height = 0.14
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	mm.mesh = sphere
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, colors[i])
+	var node := MultiMeshInstance3D.new()
+	node.name = "baubles"
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/scene_ornament.gdshader")
+	node.material_override = mat
+	add_child(node)
+
+
+func _spawn_stars(xforms: Array[Transform3D]) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var star := SphereMesh.new()
+	star.radius = 0.14
+	star.height = 0.38
+	star.radial_segments = 4
+	star.rings = 2
+	mm.mesh = star
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+	var node := MultiMeshInstance3D.new()
+	node.name = "tree_stars"
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/scene_star.gdshader")
+	node.material_override = mat
+	add_child(node)
 
 
 func _build_snow_drifts() -> void:
