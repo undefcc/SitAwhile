@@ -1429,7 +1429,7 @@ func _build_scene_trees() -> void:
 
 
 func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D], lights: Array[Transform3D], light_phases: Array[float]) -> void:
-	var height := rng.randf_range(2.6, 3.8)
+	var height := rng.randf_range(3.1, 4.4)
 	# trunk
 	var trunk := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -1451,15 +1451,16 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		Color(0.92, 0.90, 0.84),   # white
 	]
 	# stacked cone layers, each a little narrower and shorter than the last
-	# five shorter tiers with a real step between them, so the tree reads as
-	# stacked layers instead of one smooth cone
+	# five short tiers with a big step between them: each tier's bottom sticks
+	# out well beyond the tier below, so the tree reads as stacked layers
+	# instead of one smooth cone.
 	var layers := 5
 	var top_y := height
 	for i in layers:
 		var t := float(i) / float(layers - 1)
-		var br: float = lerp(1.02, 0.26, t) * rng.randf_range(0.92, 1.08)
-		var ch: float = height * lerp(0.34, 0.22, t)
-		var cy: float = height * (0.26 + 0.165 * float(i))
+		var br: float = lerp(1.06, 0.24, t) * rng.randf_range(0.94, 1.06)
+		var ch: float = height * 0.25
+		var cy: float = height * (0.215 + 0.185 * float(i))
 		top_y = cy + ch * 0.5
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()

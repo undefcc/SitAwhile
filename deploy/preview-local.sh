@@ -22,7 +22,7 @@ echo "== serve on :$PORT"
 pkill -f "serve_web.py $PROJECT_DIR/build/web" 2>/dev/null || true
 if lsof -ti tcp:"$PORT" >/dev/null 2>&1; then lsof -ti tcp:"$PORT" | xargs kill -9 2>/dev/null || true; fi
 
-"$PY" - "$PROJECT_DIR/build/web" "$PORT" <<'PY' &
+"$PY" - "$PROJECT_DIR/build/web" "$PORT" > /tmp/sitawhile-preview.log 2>&1 <<'PY' &
 import http.server, socketserver, sys
 ROOT, PORT = sys.argv[1], int(sys.argv[2])
 class Handler(http.server.SimpleHTTPRequestHandler):
