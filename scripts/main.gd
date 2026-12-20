@@ -1476,6 +1476,7 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		cmat.set_shader_parameter("cone_height", cm.height)
 		cmat.set_shader_parameter("needle_color", mat.get_shader_parameter("needle_color"))
 		cmat.set_shader_parameter("snow_color", mat.get_shader_parameter("snow_color"))
+		cmat.set_shader_parameter("snow_seed", rng.randf_range(0.0, 100.0))
 		cone.material_override = cmat
 		cone.position.y = cy
 		parent.add_child(cone)
