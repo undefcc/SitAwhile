@@ -1430,8 +1430,11 @@ func _build_scene_trees() -> void:
 
 func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D], lights: Array[Transform3D], light_phases: Array[float]) -> void:
 	var height := rng.randf_range(3.1, 4.4)
-	# every tree carries a little snow, but how much varies from tree to tree
-	var tree_snow := rng.randf_range(0.55, 1.0)
+	# every tree carries a little snow, but how much varies from tree to tree.
+	# A dedicated RNG keeps the snow tuning from shuffling the tree layout.
+	var snow_rng := RandomNumberGenerator.new()
+	snow_rng.seed = hash(parent.name)
+	var tree_snow := snow_rng.randf_range(0.55, 1.0)
 	# trunk
 	var trunk := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -1481,7 +1484,7 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		cmat.set_shader_parameter("snow_seed", rng.randf_range(0.0, 100.0))
 		# each tier gets its own dose: a light dusting on some, a thicker
 		# band on others, but never fully bare
-		var tier_snow: float = tree_snow * rng.randf_range(0.35, 1.0)
+		var tier_snow: float = tree_snow * snow_rng.randf_range(0.35, 1.0)
 		cmat.set_shader_parameter("snow_amount", tier_snow)
 		cone.material_override = cmat
 		cone.position.y = cy
