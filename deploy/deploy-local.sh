@@ -4,7 +4,7 @@
 # so the Mac does the transfer: ~40 MB in a few seconds.
 set -euo pipefail
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 GODOT="${GODOT:-/Users/cc/Downloads/Godot.app/Contents/MacOS/Godot}"
 SSH_KEY_FILE="${SSH_KEY:-$HOME/Downloads/secret/caelus2.pem}"
 TARGET="${SITAWHILE_HOST:-root@47.115.57.172}"
