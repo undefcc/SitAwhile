@@ -45,6 +45,8 @@ var _orbit := false
 var _run_mode := false
 var _figure_hair_mats: Array[ShaderMaterial] = []
 var _char_shadow: MeshInstance3D
+var _tree_stars: MultiMeshInstance3D
+var _star_xforms: Array[Transform3D] = []
 var _shadow_pivot: Node3D
 var _debug_figure_at := Vector2(999, 999)
 var _shadow_mat: ShaderMaterial
@@ -1282,6 +1284,7 @@ func _place_camera() -> void:
 	var eye := aim + Vector3(dir.x * horiz, horiz * tan(pitch), dir.z * horiz)
 	_camera.look_at_from_position(eye, aim)
 	_camera.make_current()
+	_orient_tree_stars()
 
 
 func _coarse_pointer() -> bool:
@@ -1398,6 +1401,8 @@ func _build_scene_trees() -> void:
 	var baubles: Array[Transform3D] = []
 	var bauble_colors: Array[Color] = []
 	var stars: Array[Transform3D] = []
+	var lights: Array[Transform3D] = []
+	var light_phases: Array[float] = []
 	var count := 16
 	for i in count:
 		var a := TAU * float(i) / float(count) + rng.randf_range(-0.22, 0.22)
@@ -1417,12 +1422,13 @@ func _build_scene_trees() -> void:
 		tree.scale = Vector3(sc, sc * rng.randf_range(0.95, 1.25), sc)
 		tree.rotation.y = rng.randf_range(0.0, TAU)
 		add_child(tree)
-		_build_one_pine(tree, pine_mat, trunk_mat, rng, baubles, bauble_colors, stars)
+		_build_one_pine(tree, pine_mat, trunk_mat, rng, baubles, bauble_colors, stars, lights, light_phases)
 	_spawn_baubles(baubles, bauble_colors)
 	_spawn_stars(stars)
+	_spawn_tree_lights(lights, light_phases)
 
 
-func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D]) -> void:
+func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D], lights: Array[Transform3D], light_phases: Array[float]) -> void:
 	var height := rng.randf_range(2.6, 3.8)
 	# trunk
 	var trunk := MeshInstance3D.new()
@@ -1480,6 +1486,17 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 			var local := Vector3(cos(ang) * rr, oy, sin(ang) * rr)
 			baubles.append(parent.transform * Transform3D(Basis().scaled(parent.scale), local))
 			bauble_colors.append(palette[rng.randi() % palette.size()])
+		# a ring of warm fairy lights below the baubles
+		var nl := 5
+		var base_ang := rng.randf_range(0.0, TAU)
+		var lf := 0.16
+		var lr: float = br * (1.0 - lf) + 0.03
+		var ly: float = cy - ch * 0.5 + lf * ch
+		for k in nl:
+			var ang2 := base_ang + TAU * float(k) / float(nl)
+			var loc2 := Vector3(cos(ang2) * lr, ly, sin(ang2) * lr)
+			lights.append(parent.transform * Transform3D(Basis().scaled(parent.scale), loc2))
+			light_phases.append(rng.randf())
 	# golden star on top
 	stars.append(parent.transform * Transform3D(Basis().scaled(parent.scale), Vector3(0.0, top_y + 0.10, 0.0)))
 
@@ -1510,17 +1527,73 @@ func _spawn_baubles(xforms: Array[Transform3D], colors: Array[Color]) -> void:
 	add_child(node)
 
 
+func _spawn_tree_lights(xforms: Array[Transform3D], phases: Array[float]) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.045
+	bulb.height = 0.09
+	bulb.radial_segments = 6
+	bulb.rings = 3
+	mm.mesh = bulb
+	mm.instance_count = xforms.size()
+	for i in xforms.size():
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_custom_data(i, Color(phases[i], 0.0, 0.0, 0.0))
+	var node := MultiMeshInstance3D.new()
+	node.name = "tree_lights"
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/scene_tree_lights.gdshader")
+	node.material_override = mat
+	add_child(node)
+
+
+func _make_star_mesh() -> ArrayMesh:
+	# Proper five-pointed star: a flat star polygon extruded a little so it has
+	# thickness, built once and shared by every tree via the MultiMesh.
+	var outer := 0.19
+	var inner := 0.078
+	var half := 0.022
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array[Vector3] = []
+	for i in 10:
+		var ang := PI * 0.5 + TAU * float(i) / 10.0
+		var r := outer if i % 2 == 0 else inner
+		pts.append(Vector3(cos(ang) * r, sin(ang) * r, 0.0))
+	for i in 10:
+		var a := pts[i]
+		var b := pts[(i + 1) % 10]
+		# front (+Z) fan
+		st.add_vertex(Vector3(0.0, 0.0, half))
+		st.add_vertex(a + Vector3(0.0, 0.0, half))
+		st.add_vertex(b + Vector3(0.0, 0.0, half))
+		# back (-Z) fan
+		st.add_vertex(Vector3(0.0, 0.0, -half))
+		st.add_vertex(b + Vector3(0.0, 0.0, -half))
+		st.add_vertex(a + Vector3(0.0, 0.0, -half))
+		# side wall
+		st.add_vertex(a + Vector3(0.0, 0.0, half))
+		st.add_vertex(a + Vector3(0.0, 0.0, -half))
+		st.add_vertex(b + Vector3(0.0, 0.0, -half))
+		st.add_vertex(a + Vector3(0.0, 0.0, half))
+		st.add_vertex(b + Vector3(0.0, 0.0, -half))
+		st.add_vertex(b + Vector3(0.0, 0.0, half))
+	st.generate_normals()
+	return st.commit()
+
+
 func _spawn_stars(xforms: Array[Transform3D]) -> void:
 	if xforms.is_empty():
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var star := SphereMesh.new()
-	star.radius = 0.14
-	star.height = 0.38
-	star.radial_segments = 4
-	star.rings = 2
-	mm.mesh = star
+	mm.mesh = _make_star_mesh()
 	mm.instance_count = xforms.size()
 	for i in xforms.size():
 		mm.set_instance_transform(i, xforms[i])
@@ -1532,6 +1605,28 @@ func _spawn_stars(xforms: Array[Transform3D]) -> void:
 	mat.shader = load("res://shaders/scene_star.gdshader")
 	node.material_override = mat
 	add_child(node)
+	_tree_stars = node
+	_star_xforms = xforms
+
+
+func _orient_tree_stars() -> void:
+	# Stars are flat, so turn each one upright towards the camera.
+	if _tree_stars == null or _star_xforms.is_empty():
+		return
+	var mm := _tree_stars.multimesh
+	if mm == null:
+		return
+	var cam := _camera.global_position
+	for i in _star_xforms.size():
+		var xf := _star_xforms[i]
+		var pos := xf.origin
+		var d := cam - pos
+		d.y = 0.0
+		var yaw := 0.0
+		if d.length_squared() > 0.0001:
+			d = d.normalized()
+			yaw = atan2(d.x, d.z)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(xf.basis.get_scale()), pos))
 
 
 func _build_snow_drifts() -> void:
