@@ -1430,6 +1430,8 @@ func _build_scene_trees() -> void:
 
 func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMaterial3D, rng: RandomNumberGenerator, baubles: Array[Transform3D], bauble_colors: Array[Color], stars: Array[Transform3D], lights: Array[Transform3D], light_phases: Array[float]) -> void:
 	var height := rng.randf_range(3.1, 4.4)
+	# not every tree is snowed: ~60% have snow, the rest are bare green
+	var tree_snowy := rng.randf() < 0.60
 	# trunk
 	var trunk := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -1477,6 +1479,9 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		cmat.set_shader_parameter("needle_color", mat.get_shader_parameter("needle_color"))
 		cmat.set_shader_parameter("snow_color", mat.get_shader_parameter("snow_color"))
 		cmat.set_shader_parameter("snow_seed", rng.randf_range(0.0, 100.0))
+		# only some tiers on a snowy tree carry snow
+		var tier_snowy := tree_snowy and rng.randf() < 0.65
+		cmat.set_shader_parameter("snow_amount", 1.0 if tier_snowy else 0.0)
 		cone.material_override = cmat
 		cone.position.y = cy
 		parent.add_child(cone)

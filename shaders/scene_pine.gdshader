@@ -8,9 +8,10 @@ render_mode cull_back;
 uniform vec3 needle_color : source_color = vec3(0.16, 0.42, 0.20);
 uniform vec3 snow_color : source_color = vec3(0.70, 0.76, 0.88);
 uniform float cone_height = 1.0;   // set per material from the mesh height
-uniform float skirt_top = 0.23;    // average height of the bottom snow band
+uniform float skirt_top = 0.18;    // average height of the bottom snow band
 uniform float cap_start = 0.86;    // where the top snow cap fades in
 uniform float snow_seed = 0.0;     // per-cone seed
+uniform float snow_amount = 1.0;   // 0 = bare tier, 1 = snowy tier
 
 varying float local_y;
 varying float local_ang;
@@ -43,10 +44,10 @@ void fragment() {
 	float n1 = seg_noise(a01 * 8.0, snow_seed);
 	float n2 = seg_noise(a01 * 17.0, snow_seed + 3.7);
 	float n = clamp(0.72 * n1 + 0.45 * n2 - 0.08, 0.0, 1.0);
-	float st = skirt_top * (0.14 + 1.65 * n);
+	float st = skirt_top * (0.12 + 1.45 * n);
 	float skirt = 1.0 - smoothstep(st * 0.30, st, t);
 	float cap = smoothstep(cap_start, 0.97, t);
-	float snow = clamp(max(skirt, cap), 0.0, 1.0);
+	float snow = clamp(max(skirt, cap), 0.0, 1.0) * snow_amount;
 	ALBEDO = mix(needle_color, snow_color, snow);
 	// a touch of self-illumination so the green still reads in the dark
 	EMISSION = needle_color * (1.0 - snow) * 0.22 + snow_color * snow * 0.12;
