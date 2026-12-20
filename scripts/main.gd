@@ -1451,13 +1451,15 @@ func _build_one_pine(parent: Node3D, mat: ShaderMaterial, trunk_mat: StandardMat
 		Color(0.92, 0.90, 0.84),   # white
 	]
 	# stacked cone layers, each a little narrower and shorter than the last
-	var layers := 4
+	# five shorter tiers with a real step between them, so the tree reads as
+	# stacked layers instead of one smooth cone
+	var layers := 5
 	var top_y := height
 	for i in layers:
 		var t := float(i) / float(layers - 1)
-		var br: float = lerp(0.95, 0.30, t) * rng.randf_range(0.9, 1.1)
-		var ch: float = height * lerp(0.42, 0.26, t)
-		var cy := height * (0.30 + 0.20 * float(i))
+		var br: float = lerp(1.02, 0.26, t) * rng.randf_range(0.92, 1.08)
+		var ch: float = height * lerp(0.34, 0.22, t)
+		var cy: float = height * (0.26 + 0.165 * float(i))
 		top_y = cy + ch * 0.5
 		var cone := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
