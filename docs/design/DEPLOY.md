@@ -419,3 +419,55 @@ push 后约 45 秒完成，用来确认「代码能构建」。
 - NPM（80/443）反代 → 容器 `sitawhile-web:80`
 - 容器挂载 `/var/www/sitawhile`，root 指向 `current` 软链
 - 切换版本只改软链，**不需要重启容器**
+
+---
+
+## 服务器卡死事故（2026-12-20）
+
+### 症状
+
+- `ping` 正常（~45ms）
+- `nc` 22/80/443 端口都显示能连上（TCP 握手成功）
+- 但 **SSH 卡在 `Connection timed out during banner exchange`**、HTTPS 超时、阿里云云助手命令一直 Pending 后 Aborted
+
+### 定位过程
+
+1. 阿里云 API `DescribeInstances` → 实例状态 `Running`，不是关机；
+2. 云监控：CPU 仅 13–30%（不是跑飞），但 **磁盘读 IOPS 连续 24 小时 1400–1700**；
+3. 云助手下发诊断命令 → 一直 Pending，说明 **guest 里的用户态已经不动了**；
+4. `RebootInstance` 后实例卡在 `Stopping` 超过 3 分钟（guest 不响应正常关机），最终自行完成；
+5. 重启后翻上次开机的内核日志：
+
+```
+Dec 16  OOM Killer: java (jenkins) anon-rss:461MB → killed
+Dec 17  OOM Killer: java (jenkins) anon-rss:377MB → killed
+Dec 19  OOM Killer: java (jenkins) anon-rss:504MB → killed
+Dec 20 12:34  OOM Killer: java (jenkins) anon-rss:409MB → killed
+Dec 20 15:4x  systemd-journald: "Under memory pressure, flushing caches" 持续
+```
+
+### 根因
+
+**2 核 2GB 实例 + 无 swap + Jenkins JVM 未限内存**
+
+- Jenkins 的 `JAVA_OPTS` 只有 `-Djava.awt.headless=true`，**没有 `-Xmx`**，堆可以无限涨；
+- 服务器上还跑着 MongoDB、3 个 Node 站点、NPM、9 个 Docker 容器；
+- 内存被吃满 → 内核疯狂回收内存 → 大量进程进 D 状态 → 用户态整体卡死（所以端口能连、但没有响应）。
+
+### 处置
+
+| 动作 | 效果 |
+|---|---|
+| 阿里云 API `RebootInstance`（卡在 Stopping 只能等） | 恢复登录 |
+| 加 2GB swap（`/swapfile` + fstab） | 兜底，避免 OOM 直接卡死 |
+| Jenkins 加 `-Xmx384m -XX:MaxMetaspaceSize=192m`（systemd drop-in `/etc/systemd/system/jenkins.service.d/override.conf`） | 限制 JVM 无限膨胀 |
+| 升级实例到 4GB | 根本解决 |
+
+升级后：内存 3.5G（可用 2.3G）、负载 0.1、OOM 0 次、站点 200。
+
+### 经验
+
+1. **端口能连 + ping 通 ≠ 服务正常**：用户态卡死时 TCP 握手仍由内核完成；
+2. Java 服务在 2G 机器上**必须**显式 `-Xmx`；
+3. 小内存服务器建议**默认加 swap**；
+4. 排查顺序：`DescribeInstances` 状态 → 云监控 CPU/IOPS → 云助手 → 内核日志 `journalctl -k | grep -i oom`。
