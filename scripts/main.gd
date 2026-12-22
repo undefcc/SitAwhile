@@ -548,6 +548,9 @@ func _build_figure(material: Material) -> void:
 
 
 func _apply_camera() -> void:
+	# --portrait sets a close-up camera in _build_character(); keep it.
+	if OS.get_cmdline_user_args().has("--portrait"):
+		return
 	# One framing rule for every window size: the vertical world height stays
 	# DESKTOP_VIEW on landscape, and portrait keeps the same coverage but is
 	# capped (above the cap the frustum produces the bottom band).
@@ -1001,9 +1004,9 @@ func _build_character() -> void:
 	holder.rotation.y = atan2(-holder.position.x, -holder.position.z)
 	if OS.get_cmdline_user_args().has("--portrait"):
 		holder.rotation.y = 2.75 if OS.get_cmdline_user_args().has("--back-view") else 0.25
-		_camera.size = 1.15
-		_camera.global_position = holder.global_position + Vector3(1.1, 1.15, 2.9)
-		_camera.look_at(holder.global_position + Vector3(0.0, 0.72, 0.0))
+		_camera.size = 1.72
+		_camera.global_position = holder.global_position + Vector3(1.3, 1.45, 3.3)
+		_camera.look_at(holder.global_position + Vector3(0.0, 0.82, 0.0))
 
 	var palette := {
 		"hair": Color(0.93, 0.84, 0.58),
@@ -1013,6 +1016,9 @@ func _build_character() -> void:
 		"shoes": Color(0.11, 0.10, 0.12),
 		"socks": Color(0.16, 0.15, 0.17),
 		"eyes": Color(0.10, 0.08, 0.08),
+		"scarf": Color(0.93, 0.85, 0.68),
+		"hat": Color(0.78, 0.13, 0.12),
+		"hat_trim": Color(0.93, 0.92, 0.88),
 	}
 	for node in fig.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = node.mesh

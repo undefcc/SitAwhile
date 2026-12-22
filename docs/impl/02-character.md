@@ -95,7 +95,7 @@ Godot --headless --path <项目> --import
 | 头顶 / 发尾 | 1.41 / 1.06 |
 | 躯干宽度 | 0.198（肩最宽） |
 | 骨骼 | 15 根 |
-| 材质槽 | hair / skin / top / shorts / socks / eyes |
+| 材质槽 | hair / skin / top / shorts / socks / eyes / scarf / hat / hat_trim |
 
 ### 12-04 晚：比例与发型收尾
 
@@ -113,3 +113,20 @@ Godot --headless --path <项目> --import
 配套：短裤法线修复（`prism()` 补 `recalc_face_normals`）、手臂位置随躯干内收（肩球 0.110 / 上臂 0.118 / 前臂 0.133）、鞋子删除后袜底落到 y=0。
 
 当前规格：身高 1.443 m、3506 面、15 骨、材质槽 hair/skin/top/shorts/socks/eyes。
+
+## 12-22：圣诞帽 + 围巾
+
+脚本：`tools/add_santa_outfit.py`（`blender -b art/figure.blend -P tools/add_santa_outfit.py`，可重复跑：先删掉旧 outfit 面再重建）。
+
+| 部件 | 做法 | 绑定 |
+|---|---|---|
+| 围巾 | 脖子一圈低模环形（14×6 环面）+ 前左垂下的矩形围巾尾（一条长、一条短） | `chest` |
+| 圣诞帽 | 白色毛边环（torus 14×6）+ 红色弯锥（6 圈逐步收细、向后右弯）+ 白绒球（icosphere） | `head` |
+| 配色 | scarf `(0.93,0.85,0.68)` 奶油、hat `(0.78,0.13,0.12)` 圣诞红、hat_trim `(0.93,0.92,0.88)` 白 | main.gd palette |
+
+踩坑：
+- 帽子锥面 `recalc_face_normals` 后整体朝内 → 背面剔除，帽锥不见。要把锥体面 `normal_flip()` 翻回来；
+- 帽底一开始太小（0.121），从帽檐的洞里能看到头顶头发；把底圈放大到 0.15 才盖住；
+- 新增材质必须同时加进 main.gd 的 palette，否则会被当成 skin 色（`if not palette.has(key): key = "skin"`）。
+
+面数 3566 → 3852（+286），顶点 3504 → 3778。`--portrait` 特写相机也顺手修好了：`--apply_camera()` 要跳过、`--no-follow` 要同时给，否则被跟随逻辑拉回全景。

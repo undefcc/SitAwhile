@@ -15,6 +15,9 @@ echo "== build $SHA"
 rm -rf "$PROJECT_DIR/build/web"
 mkdir -p "$PROJECT_DIR/build/web"
 "$GODOT" --headless --path "$PROJECT_DIR" --export-release "Web" "$PROJECT_DIR/build/web/index.html"
+# pre-compress the big files: nginx gzip_static then serves them with a
+# Content-Length, which is what makes the loading progress bar work
+gzip -9 -k -f "$PROJECT_DIR/build/web/index.wasm" "$PROJECT_DIR/build/web/index.pck"
 
 echo "== upload"
 ssh -i "$SSH_KEY_FILE" -o StrictHostKeyChecking=accept-new "$TARGET" "mkdir -p /var/www/sitawhile/releases/$SHA"

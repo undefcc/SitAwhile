@@ -24,6 +24,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   rm -rf "$PROJECT_DIR/build/web"
   mkdir -p "$PROJECT_DIR/build/web"
   "$GODOT" --headless --path "$PROJECT_DIR" --export-release "Web" "$PROJECT_DIR/build/web/index.html"
+  gzip -9 -k -f "$PROJECT_DIR/build/web/index.wasm" "$PROJECT_DIR/build/web/index.pck"
 fi
 
 TAR="/tmp/sitawhile-$SHA.tar.gz"
